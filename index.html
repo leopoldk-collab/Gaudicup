@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Gaudi-Cup Fußball</title>
+
+<style>
+body { font-family: Arial, sans-serif; background:#f4f4f4; margin:0; padding:20px; }
+h1,h2 { text-align:center; }
+button { padding:8px 12px; margin:5px; }
+table { width:100%; border-collapse:collapse; background:white; margin-bottom:20px; }
+th,td { border:1px solid #ccc; padding:6px; text-align:center; }
+th { background:#eee; }
+input { width:40px; }
+.hidden { display:none; }
+.beamer body { font-size:26px; }
+.beamer table { font-size:24px; }
+</style>
+</head>
+
+<body>
+<h1>🏆 Gaudi-Cup Fußball</h1>
+
+<div style="text-align:center">
+<button onclick="show('groups')">Gruppen</button>
+<button onclick="show('schedule')">Spielplan</button>
+<button onclick="show('ko')">K.O.</button>
+<button onclick="toggleBeamer()">📽️ Beamer</button>
+</div>
+
+<div id="groups"></div>
+<div id="schedule" class="hidden"></div>
+<div id="ko" class="hidden"></div>
+
+<script>
+// ================= ADMIN =================
+const ADMIN_PIN = "1234";
+const isAdmin = new URLSearchParams(window.location.search).get("admin") === ADMIN_PIN;
+
+// ================= DATA =================
+const groups = {
+ A:["Team 1","Team 2","Team 3","Team 4","Team 5"],
+ B:["Team 6","Team 7","Team 8","Team 9","Team 10"],
+ C:["Team 11","Team 12","Team 13","Team 14","Team 15"],
+ D:["Team 16","Team 17","Team 18","Team 19","Team 20"]
+};
+
+let stats = JSON.parse(localStorage.getItem("stats")) || {};
+let matches = JSON.parse(localStorage.getItem("matches")) || [];
+
+// ================= INIT =================
+function init(){
+ if(matches.length===0){
+  for(let g in groups){
+   groups[g].forEach(t=>{
+    stats[t]={p:0,gf:0,ga:0,pts:0};
+   });
+   for(let i=0;i<5;i++){
+    for(let j=i+1;j<5;j++){
+     matches.push({g,t1:groups[g][i],t2:groups[g][j],s1:null,s2:null});
+    }
+   }
+  }
+ }
+ saveData();
+ renderGroups();
+ renderSchedule();
+}
+init();
+
+// ================= UI =================
+function show(id){
+ document.querySelectorAll('#groups,#schedule,#ko').forEach(d=>d.classList.add('hidden'));
+ document.getElementById(id).classList.remove('hidden');
+}
+
+function toggleBeamer(){
+ document.body.classList.toggle("beamer");
+}
+
+// ================= STORAGE =================
+function saveData(){
+ localStorage.setItem("stats",JSON.stringify(stats));
+ localStorage.setItem("matches",JSON.stringify(matches));
+}
+
+// ================= GROUPS =================
+function renderGroups(){
+ let html="";
+ for(let g in groups){
+  let arr=[...groups[g]].sort((a,b)=>{
+   if(stats[b].pts!==stats[a].pts) return stats[b].pts-stats[a].pts;
+   return (stats[b].gf-stats[b].ga)-(stats[a].gf-stats[a].ga);
+  });
+  html+=`<h2>Gruppe ${g}</h2><table>
+  <tr><th>Team</th><th>SP</th><th>TD</th><th>P</th></tr>`;
+  arr.forEach(t=>{
+   html+=`<tr><td>${t}</td><td>${stats[t].p}</td>
+   <td>${stats[t].gf-stats[t].ga}</td><td>${stats[t].pts}</td></tr>`;
+  });
+  html+="</table>";
+ }
+ document.getElementById("groups").innerHTML=html;
+ renderKO();
+}
+
+// ================= SCHEDULE =================
+function renderSchedule(){
+ let html="<h2>Spielplan</h2><table><tr><th>Gr</th><th>Spiel</th><th>Ergebnis</th></tr>";
+ matches.forEach((m,i)=>{
+  html+=<tr><td>${m.g}</td><td>${m.t1} – ${m.t2}</td><td>;
+  if(isAdmin){
+   html+=`<input type="number" min="0" value="${m.s1??""}" onchange="saveMatch(${i},1,this.value)"> :
+          <input type="number" min="0" value="${m.s2??""}" onchange="saveMatch(${i},2,this.value)">`;
+  } else {
+   html+= m.s1!==null ? ${m.s1} : ${m.s2} : "– : –";
+  }
+  html+="</td></tr>";
+ });
+ html+="</table>";
+ document.getElementById("schedule").innerHTML=html;
+}
+
+// ================= MATCH LOGIC =================
+function reset(m){
+ if(m.s1==null||m.s2==null) return;
+ let a=stats[m.t1], b=stats[m.t2];
+ a.p--; b.p--;
+ a.gf-=m.s1; a.ga-=m.s2;
+ b.gf-=m.s2; b.ga-=m.s1;
+ if(m.s1>m.s2) a.pts-=3;
+ else if(m.s2>m.s1) b.pts-=3;
+ else { a.pts--; b.pts--; }
+}
+
+function apply(m){
+ let a=stats[m.t1], b=stats[m.t2];
+ a.p++; b.p++;
+ a.gf+=m.s1; a.ga+=m.s2;
+ b.gf+=m.s2; b.ga+=m.s1;
+ if(m.s1>m.s2) a.pts+=3;
+ else if(m.s2>m.s1) b.pts+=3;
+ else { a.pts++; b.pts++; }
+}
+
+function saveMatch(i,team,val){
+ let m=matches[i];
+ reset(m);
+ if(team===1) m.s1=parseInt(val);
+ if(team===2) m.s2=parseInt(val);
+ if(m.s1!=null && m.s2!=null) apply(m);
+ saveData();
+ renderGroups();
+ renderSchedule();
+}
+
+// ================= KO =================
+function renderKO(){
+ let qual=[];
+ for(let g in groups){
+  let arr=[...groups[g]].sort((a,b)=>stats[b].pts-stats[a].pts);
+  qual.push(arr[0],arr[1]);
+ }
+ document.getElementById("ko").innerHTML=`
+ <h2>K.O.-Runde</h2>
+ <table>
+ <tr><th>Viertelfinale</th><th>Halbfinale</th><th>Finale</th></tr>
+ <tr>
+ <td>${qual[0]} – ${qual[3]}<br>${qual[1]} – ${qual[2]}<br>
+     ${qual[4]} – ${qual[7]}<br>${qual[5]} – ${qual[6]}</td>
+ <td>Sieger VF1 – Sieger VF2<br>Sieger VF3 – Sieger VF4</td>
+ <td>🏆 Finale</td>
+ </tr>
+ </table>`;
+}
+</script>
+</body>
+</html>
